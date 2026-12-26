@@ -1,5 +1,6 @@
 from common import *
 from routes import draw_route
+from PySide6.QtGui import QTransform
 
 class Atlas(QWidget):
     """Zoomable local atlas, and a second mode for testing a screenshot offline."""
@@ -155,7 +156,30 @@ class Trail(QWidget):
         draw_route(p,self.app,self.matrix,QRectF(self.rect()),self.mini,self.sz)
         p.end()
 
-class Overlay(QWidget):
+class MarkerClicks:
+    """Commit once, on release over the same marker(s), and never after a drag."""
+    pressed=None
+    def begin_click(self,button,pos):
+        self.pressed=None
+        if button not in (Qt.LeftButton,Qt.RightButton) or not self.can_click():return
+        if button==Qt.RightButton and not self.app.quick_mark.isChecked():return
+        rows=hit(self.pins,pos,self.sz)
+        if rows:self.pressed=(button,pos,{r['id'] for r in rows},time.monotonic())
+    def end_click(self,button,pos):
+        pressed,self.pressed=self.pressed,None
+        if not pressed or not self.can_click():return
+        original,start,keys,at=pressed
+        if button!=original or (pos-start).manhattanLength()>6 or time.monotonic()-at>1.8:return
+        rows=hit(self.pins,pos,self.sz)
+        if keys!={r['id'] for r in rows}:return
+        if button==Qt.LeftButton:self.app.details(rows,True)
+        else:self.app.quick_click(rows,True)
+    def mousePressEvent(self,e):
+        self.begin_click(e.button(),e.position())
+    def mouseReleaseEvent(self,e):
+        self.end_click(e.button(),e.position())
+
+class Overlay(MarkerClicks,QWidget):
     """A native, non-activating desktop window. Only marker circles can accept clicks."""
     def __init__(self,app):
         super().__init__(None,Qt.FramelessWindowHint|Qt.Tool|Qt.WindowStaysOnTopHint|
@@ -171,8 +195,33 @@ class Overlay(QWidget):
         self.key=None
         self.frame=None
         self.trail=Trail(app)
+        self.notice=QLabel(None,Qt.FramelessWindowHint|Qt.Tool|Qt.WindowStaysOnTopHint|
+                          Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput)
+        self.notice.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.notice.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.notice.setStyleSheet('background:#10232e;color:#86f3d8;border:1px solid #58c6b6;'
+                                  'padding:7px 16px;font-weight:600')
+        self.notice_timer=QTimer(self,singleShot=True,interval=1550)
+        self.notice_timer.timeout.connect(self.notice.hide)
+    def notify(self,message):
+        if not self.frame or not self.app.current_target(self.frame[0]):return
+        self.notice.setText(message)
+        self.notice.adjustSize()
+        self.notice.setScreen(self.screen())
+        rect=self.geometry()
+        screen=self.screen().availableGeometry()
+        x=rect.center().x()-self.notice.width()//2
+        y=rect.bottom()+10 if self.mini else rect.top()-self.notice.height()-8
+        self.notice.move(max(screen.left(),min(x,screen.right()-self.notice.width())),max(screen.top(),y))
+        self.notice.show()
+        self.notice_timer.start()
+    def can_click(self):
+        return (self.accepting and self.isVisible() and self.frame is not None and
+                self.app.current_target(self.frame[0]))
     def clear(self):
         self.pressed=None
+        self.notice.hide()
+        self.notice_timer.stop()
         self.hide()
         self.trail.hide()
         self.frame=None
@@ -224,6 +273,7 @@ class Overlay(QWidget):
         raw=pins_for(app,fix.matrix,(X-x,Y-y),mode,sz)
         self.pins=[(u/dpr,v/dpr,items) for u,v,items in raw]
         if not self.pins:
+            self.pressed=None
             self.hide()
             return
         if click:
@@ -252,20 +302,89 @@ class Overlay(QWidget):
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         paint_pins(p,self.app,self.pins,self.sz,self.mini,self.app.opacity.value()*.01)
         p.end()
-    def mousePressEvent(self,e):
-        self.pressed=None
-        if self.accepting and e.button() in (Qt.LeftButton,Qt.RightButton):
-            rows=hit(self.pins,e.position(),self.sz)
-            if rows:self.pressed=(e.button(),e.position(),[r['id'] for r in rows])
-    def mouseReleaseEvent(self,e):
-        pressed,self.pressed=self.pressed,None
-        if not self.accepting or not pressed:return
-        button,start,keys=pressed
-        if button!=e.button() or (e.position()-start).manhattanLength()>6:return
-        rows=hit(self.pins,e.position(),self.sz)
-        if keys!=[r['id'] for r in rows]:return
-        if button==Qt.LeftButton:self.app.details(rows,True)
-        else:self.app.quick_click(rows,True)
+    def nativeEvent(self,eventType,message):
+        # Only this widget's own Windows messages. A non-activating layered HWND
+        # can get button messages which Qt never turns into widget mouse events.
+        msg=W.MSG.from_address(int(message))
+        code=msg.message
+        if code==0x0021:return True,3  # WM_MOUSEACTIVATE -> MA_NOACTIVATE
+        if code==0x001F:self.pressed=None  # WM_CANCELMODE
+        if self.accepting and code in (0x0201,0x0202,0x0203,0x0204,0x0205,0x0206):
+            pos=QPointF(C.c_short(msg.lParam).value,C.c_short(msg.lParam>>16).value)/self.devicePixelRatio()
+            button=Qt.LeftButton if code<=0x0203 else Qt.RightButton
+            if code in (0x0201,0x0204):self.begin_click(button,pos)
+            elif code in (0x0202,0x0205):self.end_click(button,pos)
+            else:self.pressed=None  # Do not undo the first mark with a double-click.
+            return True,0  # Avoid a second dispatch and WM_CONTEXTMENU on right release.
+        return super().nativeEvent(eventType,message)
+
+class MarkBoard(MarkerClicks,QDialog):
+    """A regular foreground window using the last projection and local artwork."""
+    bar=49
+    def __init__(self,app,overlay):
+        super().__init__(None,Qt.Window|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint)
+        self.app=app
+        self.setWindowTitle('白银图鉴 · 定格标记')
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setScreen(overlay.screen())
+        rect=overlay.geometry().adjusted(0,-self.bar,0,0)
+        if rect.top()<self.screen().availableGeometry().top():
+            rect.moveTop(self.screen().availableGeometry().top())
+        self.setGeometry(rect)
+        self.setMouseTracking(True)
+        self.toolbar=QFrame(self)
+        self.toolbar.setGeometry(0,0,self.width(),self.bar)
+        tools=QHBoxLayout(self.toolbar)
+        tools.setContentsMargins(12,5,10,5)
+        tools.addWidget(label('定格标记','green'))
+        hint='左键详情  ·  右键标记' if app.quick_mark.isChecked() else '左键详情  ·  右键标记已关闭'
+        tools.addWidget(label(hint+'   /   取图已暂停'))
+        self.tip=label('','gold')
+        tools.addWidget(self.tip,1)
+        tools.addWidget(button('关闭  ·  Esc',self.reject))
+        target,(_,box,fix)=overlay.frame
+        self.wh=box[2]-box[0],box[3]-box[1]
+        self.dpr=overlay.devicePixelRatio()
+        self.sz=overlay.sz
+        self.raw_size=app.mark_size('big',fix.zoom,target[4])
+        self.fix=fix
+        self.matrix=fix.matrix/self.dpr
+        self.matrix[1,2]+=self.bar
+        self.map_image=app.atlas.pic
+        self.raster=app.atlas.raster
+        self.refresh()
+    def can_click(self):
+        return self.isVisible() and self.app.board is self
+    def changeEvent(self,event):
+        if event.type()==QEvent.ActivationChange and self.isVisible() and not self.isActiveWindow():
+            QTimer.singleShot(0,self.close_if_inactive)
+        super().changeEvent(event)
+    def close_if_inactive(self):
+        if self.isVisible() and not self.isActiveWindow() and not QApplication.activePopupWidget():
+            self.reject()
+    def refresh(self):
+        raw=pins_for(self.app,self.fix.matrix,self.wh,'big',self.raw_size)
+        self.pins=[(x/self.dpr,y/self.dpr+self.bar,rows) for x,y,rows in raw]
+        self.update()
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.fillRect(self.rect(),QColor('#101f29'))
+        area=QRectF(self.rect()).adjusted(0,self.bar,0,0)
+        p.setClipRect(area)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        (a,b,x),(c,d,y)=self.matrix
+        r=self.raster
+        p.save()
+        p.setTransform(QTransform(a*r,c*r,b*r,d*r,x,y))
+        p.drawImage(0,0,self.map_image)
+        p.restore()
+        if self.app.route.on_game.isChecked():
+            draw_route(p,self.app,self.matrix,area,size=self.sz)
+        paint_pins(p,self.app,self.pins,self.sz)
+        p.end()
+    def mouseMoveEvent(self,e):
+        over=hit(self.pins,e.position(),self.sz)
+        self.setCursor(Qt.PointingHandCursor if over else Qt.ArrowCursor)
 
 class Picker(QWidget):
     def __init__(self,im,mode,box):

@@ -5,6 +5,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import screen,main
 from main import *
 from PySide6.QtTest import QTest
+from unittest.mock import patch
 
 q=boot()
 tmp=tempfile.TemporaryDirectory(dir=ROOT/'research')
@@ -42,6 +43,14 @@ assert client(h,C.byref(client_rect)) and toScreen(h,C.byref(origin))
 target=(h,origin.x,origin.y,client_rect.right,client_rect.bottom)
 print('Test stage',target,flush=True)
 window_at=bind(user,'WindowFromPoint',hwnd,W.POINT)
+# Exercise the native path, not just direct calls to the Qt widget handlers.
+# Never send a message to any window except our own test overlay.
+dispatch=bind(user,'SendMessageW',C.c_ssize_t,hwnd,W.UINT,W.WPARAM,W.LPARAM)
+def button_message(code,x,y):
+    o=app.overlay
+    d=o.devicePixelRatio()
+    pt=(round(x*d)&65535)|((round(y*d)&65535)<<16)
+    return dispatch(int(o.winId()),code,{0x201:1,0x204:2}.get(code,0),pt)
 original_at=window_at(W.POINT(origin.x+30,origin.y+30))
 print('Stage visible',original_at==h)
 assert original_at==h
@@ -128,6 +137,60 @@ try:
     assert items[0]['id'] in app.book.done and not app.child
     app.undo_quick()
     assert items[0]['id'] not in app.book.done
+    assert dispatch(int(overlay.winId()),0x21,int(overlay.winId()),(0x204<<16)|1)==3
+    # A drag, a deactivated switch, or a cancelled press must never write.
+    button_message(0x204,x,y)
+    button_message(0x205,x+15,y)
+    app.quick_mark.setChecked(False)
+    button_message(0x204,x,y)
+    button_message(0x205,x,y)
+    app.quick_mark.setChecked(True)
+    button_message(0x204,x,y)
+    button_message(0x1f,x,y)
+    button_message(0x205,x,y)
+    assert not app.book.done
+    button_message(0x204,x,y)
+    wait(55)
+    button_message(0x205,x,y)
+    wait(60)
+    key=items[0]['id']
+    assert app.book.done=={key}==Journal(Path(tmp.name)).done
+    assert overlay.notice.isVisible() and key in overlay.notice.text()
+    assert key not in {r['id'] for p in overlay.pins for r in p[2]}
+    assert key not in {p['id'] for p in app.route.stops}
+    app.undo_quick()
+    button_message(0x201,x,y)
+    button_message(0x202,x,y)
+    assert app.child and app.child.rec['id']==key
+    app.child.close()
+    wait(55)
+    print('Native left/right, saved mark, banner, drag, cancel and undo PASS')
+    # Exercise WM_HOTKEY on our test window without claiming desktop shortcuts.
+    with patch.object(main,'register',return_value=True) as bind_key, patch.object(main,'unregister'):
+        app.hotkeys.setChecked(True)
+        assert app.board_key and bind_key.call_args.args[1:]==(703,0x4003,0x79)
+        dispatch(int(app.winId()),0x0312,703,(0x79<<16)|3)
+        app.hotkeys.setChecked(False)
+        assert not app.hot and not app.board_key
+    board=app.board
+    wait(260)
+    assert board.isVisible() and not overlay.isVisible() and not overlay.trail.isVisible()
+    n=len(samples)
+    wait(300)
+    assert n==len(samples)
+    point=QPoint(round(x),round(y)+board.bar)
+    v=W.POINT(round(x*board.dpr),round((y+board.bar)*board.dpr))
+    assert toScreen(int(board.winId()),C.byref(v)) and window_at(v)==int(board.winId())
+    QTest.mouseClick(board,Qt.LeftButton,pos=point)
+    assert app.child and app.child.rec['id']==key
+    app.child.close()
+    QTest.mouseClick(board,Qt.RightButton,pos=point)
+    assert app.book.done=={key}==Journal(Path(tmp.name)).done and key in board.tip.text()
+    app.undo_quick()
+    QTest.keyClick(board,Qt.Key_Escape)
+    assert app.board is None
+    wait_for('big')
+    print('Fixed view, same screen point, suspended capture and resume PASS')
     app.route.on_game.setChecked(False)
     assert not overlay.trail.isVisible()
     app.route.stop()

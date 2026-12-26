@@ -1,6 +1,6 @@
 """白银图鉴 · user-initiated screen registration and an independent desktop overlay."""
 from common import *
-from views import Atlas, Overlay, Record, pick_roi, MarkChoice
+from views import Atlas, Overlay, Record, pick_roi, MarkChoice, MarkBoard
 from routes import RoutePanel
 from site_window import Site
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +41,8 @@ class Main(QMainWindow):
         self.busy=False
         self.session_allowed=False
         self.hot=False
+        self.board_key=False
+        self.board=None
         self.waiting=None
         self.last_target=None
         self.next_frame=0.
@@ -138,6 +140,9 @@ class Main(QMainWindow):
             c.addLayout(row(label(txt),slider,readout))
         opt(c,'hotkeys','启用组合键  ·  仅实时期间',True,self.change_keys)
         c.addWidget(label("Ctrl + Alt + F8   停止识别\nCtrl + Alt + F9   切换大地图点击",'muted',True))
+        self.board_hint=label('Ctrl + Alt + F10   大地图定格标记','muted',True)
+        c.addWidget(self.board_hint)
+        c.addWidget(label('若游戏独占鼠标，在大地图显示点位时用定格标记。按 Esc 关闭独立地图。','muted',True))
         c.addStretch()
         filters,b=panel()
         tabs.addTab(filters,'点位')
@@ -273,6 +278,11 @@ class Main(QMainWindow):
         if self.overlay.frame and not self.clickable(self.overlay.frame[1][0]):
             self.close_popups()
         self.overlay.refresh()
+        if self.overlay.frame and self.overlay.frame[1][0]=='big':
+            self.overlay.notify('大地图  ·  左键详情，右键标记' if self.click.isChecked() and self.quick_mark.isChecked()
+                                else '大地图  ·  左键详情' if self.click.isChecked() else '大地图  ·  鼠标穿透')
+    def current_target(self,target):
+        return self.active and not self.board and self.last_target==target and game_rect()==target
     def clickable(self,mode):
         return (self.click if mode=='big' else self.mini_click).isChecked()
     def quick_click(self,points,over=False):
@@ -296,7 +306,10 @@ class Main(QMainWindow):
         self.last_mark=(k,previous)
         self.undo_mark.setText('撤销  ·  '+k)
         self.undo_mark.show()
-        self.status.setText(k+('  已取消获得' if previous else '  已标记为已获得'))
+        text=k+('  已取消获得' if previous else '  已标记为已获得')
+        self.status.setText(text)
+        if self.board:self.board.tip.setText(text)
+        self.overlay.notify(text)
     def undo_quick(self):
         if self.last_mark:
             k,old=self.last_mark
@@ -329,6 +342,9 @@ class Main(QMainWindow):
             self.undo_mark.hide()
         self.refilter()
         self.overlay.refresh()
+        if self.board:
+            self.board.refresh()
+            self.board.tip.setText('进度已更新')
         if self.child:self.child.refresh()
         if not remote:self.site.changes(changes)
     def open_saves(self,backups):
@@ -477,6 +493,10 @@ class Main(QMainWindow):
         self.status.setText("仅在这张截图上预览。可直接点击点位，点击「本地地图」退出。")
         return result
     def change_keys(self,*_):
+        self.board_hint.setText('Ctrl + Alt + F10   大地图定格标记')
+        if self.board_key:
+            unregister(int(self.winId()),703)
+            self.board_key=False
         if self.hot:
             for i in [701,702]:unregister(int(self.winId()),i)
         self.hot=False
@@ -488,14 +508,42 @@ class Main(QMainWindow):
                 self.status.setText('组合键被其他程序占用，请用面板开关。')
                 return
         self.hot=True
+        self.board_key=bool(register(int(self.winId()),703,0x4003,0x79))
+        if not self.board_key:self.board_hint.setText('Ctrl + Alt + F10 已占用，定格标记不可用')
+    def toggle_board(self):
+        if self.board:
+            self.board.reject()
+            return
+        frame=self.overlay.frame
+        if not frame or frame[1][0]!='big' or not self.current_target(frame[0]):
+            self.status.setText('请在游戏大地图成功显示图标后使用定格标记。')
+            return
+        self.close_popups()
+        self.board=MarkBoard(self,self.overlay)
+        self.board.finished.connect(self.board_done)
+        self.worker.cancel.set()
+        self.token+=1
+        self.last_target=None
+        self.overlay.clear()
+        self.stale()
+        self.live_badge.setText('定格标记  ·  暂停取图')
+        self.board.show()
+        self.board.raise_()
+        self.board.activateWindow()
+    def board_done(self,*_):
+        self.board=None
+        self.close_popups()
+        self.next_frame=0.
     def nativeEvent(self,eventType,message):
         msg=W.MSG.from_address(int(message))
         if msg.message==0x312 and self.hot:
             if msg.wParam==701:self.stop()
             if msg.wParam==702:self.click.toggle()
+            if msg.wParam==703 and self.board_key:self.toggle_board()
             return True,0
         return super().nativeEvent(eventType,message)
     def reset_view(self,*_):
+        if self.board:self.board.reject()
         self.worker.cancel.set()
         self.token+=1
         self.overlay.clear()
@@ -554,7 +602,7 @@ class Main(QMainWindow):
         if self.child and self.child.over:self.child.close()
         if self.quick and self.quick.over:self.quick.close()
     def tick(self):
-        if not self.active:return
+        if not self.active or self.board:return
         target=game_rect()
         if target!=self.last_target:
             self.token+=1
@@ -631,6 +679,7 @@ class Main(QMainWindow):
         self.stop()
         self.overlay.close()
         self.overlay.trail.close()
+        self.overlay.notice.close()
         if self.child:self.child.close()
         self.worker.pool.shutdown(wait=True)
         self.site.close()
