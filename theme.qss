@@ -21,7 +21,7 @@ QComboBox QAbstractItemView,QListView,QTreeView,QTextBrowser {background:#13222c
 QTextBrowser {padding:10px;font-size:14px;}
 QTreeView::item {height:30px;padding:1px;}
 QTabWidget::pane {border-top:1px solid #314451;}
-QTabBar::tab {padding:9px 10px;margin-right:2px;color:#9ab0bf;border-bottom:2px solid transparent;}
+QTabBar::tab {padding:9px 8px;margin-right:2px;color:#9ab0bf;border-bottom:2px solid transparent;}
 QTabBar::tab:selected {color:#75e6ca;border-bottom:2px solid #6adcc1;}
 QCheckBox {spacing:8px;min-height:22px;}
 QCheckBox::indicator {width:16px;height:16px;border:1px solid #516773;border-radius:5px;background:#11212b;}

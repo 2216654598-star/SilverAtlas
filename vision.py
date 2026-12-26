@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import math
 from time import monotonic
+from functools import lru_cache
 import numpy as np
 import cv2 as cv
 from indexer import BASE
@@ -15,6 +16,7 @@ class Fix:
     count: int
     error: float
     source: str
+    heading: float | None = None
     def center(self,w,h):
         return tuple(cv.invertAffineTransform(self.matrix) @ (w*.5,h*.5,1.))
     @property
@@ -23,6 +25,44 @@ class Fix:
 
 def project(m, p):
     return np.asarray(p) @ m[:,:2].T + m[:,2]
+
+@lru_cache(maxsize=1)
+def arrow_templates():
+    """Match the V and its separate tail, rather than the brightness of nearby pins."""
+    mask=np.zeros((53,53),np.uint8)
+    cv.fillPoly(mask,[np.int32([[26,6],[40,36],[35,36],[26,18],[17,36],[12,36]]),
+                      np.int32([[26,24],[32,36],[26,46],[20,36]])],255)
+    templates=[]
+    for zoom in (.88,1.,1.12):
+        for deg in range(0,360,5):
+            a=cv.warpAffine(mask,cv.getRotationMatrix2D((26,26),-deg,zoom),(53,53))
+            a=cv.GaussianBlur(a.astype('float32'),(7,7),1.25)
+            a=cv.resize(a,(27,27),interpolation=cv.INTER_AREA)
+            templates.append(a/np.linalg.norm(a))
+    return np.stack(templates)
+
+def chevron_heading(bgr,matrix):
+    """Return map-relative clockwise degrees from north, or None if the glyph is obscured."""
+    h,w=bgr.shape[:2]
+    radius=max(5,round(.124*min(w,h)))
+    patch=bgr[h//2-radius:h//2+radius,w//2-radius:w//2+radius]
+    a=cv.resize(patch,(53,53))
+    b,g,r=cv.split(a)
+    mask=(cv.inRange(a,(130,169,180),(225,255,255)) &
+          cv.inRange(cv.subtract(g,b),24,86) & cv.inRange(cv.subtract(r,g),0,30))
+    if not 95<cv.countNonZero(mask)<830:return None
+    a=cv.GaussianBlur(mask.astype('float32'),(7,7),1.25)
+    # The player pivot is offset by a few pixels on some UI scales.
+    a=cv.resize(a,(27,27),interpolation=cv.INTER_AREA)
+    shifted=np.lib.stride_tricks.sliding_window_view(np.pad(a,2),(27,27))
+    scores=cv.gemm(arrow_templates().reshape(216,-1),np.ascontiguousarray(shifted.reshape(25,-1)),
+                   1./float(np.linalg.norm(a)),None,0,flags=cv.GEMM_2_T).reshape(3,72,25).max(axis=(0,2))
+    i=int(scores.argmax())
+    if scores[i]<.69:return None
+    if max(np.roll(scores,-i)[8:-7])>scores[i]-.058:return None
+    low,high=scores[i-1],scores[(i+1)%72]
+    sub=.5*(high-low)/max(1e-6,2*scores[i]-low-high)
+    return float(((i+sub)*5-math.degrees(math.atan2(matrix[1,0],matrix[0,0])))%360)
 
 def by_two(src,dst):
     a,b=np.array(src,dtype=float)

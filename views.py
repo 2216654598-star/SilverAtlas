@@ -1,4 +1,5 @@
 from common import *
+from routes import draw_route
 
 class Atlas(QWidget):
     """Zoomable local atlas, and a second mode for testing a screenshot offline."""
@@ -15,6 +16,7 @@ class Atlas(QWidget):
         self.setCursor(Qt.OpenHandCursor)
         self.sample=None
         self.pos=None
+        self.heading=None
         self.stale=False
         self.lastdraw=0
         self.levels={}
@@ -54,6 +56,9 @@ class Atlas(QWidget):
     def wheelEvent(self,e):
         self.zoom(1.2**(e.angleDelta().y()/120),e.position())
     def mousePressEvent(self,e):
+        if e.button()==Qt.RightButton and self.pins:
+            self.app.quick_click(hit(self.pins,e.position(),self.sz))
+            return
         if e.button()==Qt.LeftButton:
             self.drag=e.position(),self.offset
             self.setCursor(Qt.ClosedHandCursor)
@@ -74,6 +79,8 @@ class Atlas(QWidget):
             pts=hit(self.pins,e.position(),self.sz)
             if pts:self.app.details(pts)
         elif delta.manhattanLength()>=5 and self.app.active:self.app.local_follow.setChecked(False)
+    def pin_size(self):
+        return int(np.clip(21+5*math.log2(max(.3,self.z)),17,34))
     def show_shot(self,img,solution):
         self.raster=1
         self.pic=photo(img)
@@ -97,25 +104,55 @@ class Atlas(QWidget):
         im=self.levels[level]
         p.drawImage(dst,im)
         v=np.float64([[self.z,0,ox],[0,self.z,oy]])
-        self.sz=int(np.clip(21+5*math.log2(max(.3,self.z)),17,34))
+        self.sz=self.pin_size()
         if self.sample:
             mode,(x,y,X,Y),fix=self.sample
             a=self.app.mark_size(mode,fix.zoom,self.pic.height())
             raw=pins_for(self.app,fix.matrix,(X-x,Y-y),mode,a)
             self.pins=[((x+u)*self.z+ox,(y+v)*self.z+oy,items) for u,v,items in raw]
             self.sz=max(11,min(74,round(self.z*a)))
+            matrix=self.z*fix.matrix
+            matrix[:,2]+=[ox+self.z*x,oy+self.z*y]
+            draw_route(p,self.app,matrix,QRectF(ox+x*self.z,oy+y*self.z,(X-x)*self.z,(Y-y)*self.z),mode=='mini',self.sz)
             paint_pins(p,self.app,self.pins,self.sz,mode=='mini',self.app.opacity.value()*.01)
         else:
+            draw_route(p,self.app,v,QRectF(self.rect()),size=self.sz)
             self.pins=pins_for(self.app,v,(self.width(),self.height()),'atlas',self.sz)
             paint_pins(p,self.app,self.pins,self.sz)
             if self.pos:
                 pt=QPointF(*project(v,self.pos))
-                player(p,pt,self.stale)
+                player(p,pt,self.stale,self.heading)
                 p.setPen(QColor('#13232c'))
                 p.setBrush(QColor(GOLD if self.stale else TURQ))
-                r=QRectF(pt.x()+15,pt.y()-13,76,26)
-                p.drawRoundedRect(r,7,7)
-                p.drawText(r,Qt.AlignCenter,'上次位置' if self.stale else '角色位置')
+                if self.stale or self.heading is None or not self.app.route.stops:
+                    for dx,dy in ((23,-13),(-99,-13),(-38,23),(-38,-49)):
+                        r=QRectF(pt.x()+dx,pt.y()+dy,76,26)
+                        if not QRectF(self.rect()).contains(r):continue
+                        margin=self.sz*.6
+                        reserved=r.adjusted(-margin,-margin,margin,margin)
+                        if any(reserved.contains(x,y) for x,y,_ in self.pins):continue
+                        p.drawRoundedRect(r,7,7)
+                        p.drawText(r,Qt.AlignCenter,'上次位置' if self.stale else ('方向未知' if self.heading is None else '角色位置'))
+                        break
+        p.end()
+
+class Trail(QWidget):
+    """A wholly click-through window, separate from the clickable pin mask."""
+    def __init__(self,app):
+        super().__init__(None,Qt.FramelessWindowHint|Qt.Tool|Qt.WindowStaysOnTopHint|
+                         Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.app=app
+        self.setWindowTitle('白银图鉴 · 路线')
+    def paintEvent(self,e):
+        p=QPainter(self)
+        p.setCompositionMode(QPainter.CompositionMode_Source)
+        p.fillRect(self.rect(),Qt.transparent)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        p.setOpacity(self.app.opacity.value()*.01)
+        draw_route(p,self.app,self.matrix,QRectF(self.rect()),self.mini,self.sz)
         p.end()
 
 class Overlay(QWidget):
@@ -129,17 +166,26 @@ class Overlay(QWidget):
         self.setWindowTitle('白银图鉴 · 独立图层')
         self.app=app
         self.accepting=False
+        self.pressed=None
         self.pins=[]
         self.key=None
+        self.frame=None
+        self.trail=Trail(app)
     def clear(self):
+        self.pressed=None
         self.hide()
+        self.trail.hide()
+        self.frame=None
         self.key=None
         self.pins=[]
+    def refresh(self):
+        if self.frame and self.app.active:self.sync(*self.frame)
     def sync(self,target,result):
         mode,(x,y,X,Y),fix=result
         app=self.app
-        click=mode=='big' and app.click.isChecked()
+        click=app.clickable(mode)
         self.mini=mode=='mini'
+        self.frame=(target,result)
         left,top=target[1]+x,target[2]+y
         screen=None
         for s in QApplication.screens():
@@ -153,6 +199,7 @@ class Overlay(QWidget):
         if key==self.key:return
         self.key=key
         if click!=self.accepting:
+            self.pressed=None
             self.hide()
             self.setWindowFlag(Qt.WindowTransparentForInput,not click)
             self.setAttribute(Qt.WA_TransparentForMouseEvents,not click)
@@ -162,6 +209,18 @@ class Overlay(QWidget):
                          round((X-x)/dpr),round((Y-y)/dpr))
         sz=app.mark_size(mode,fix.zoom,target[4])
         self.sz=max(9,round(sz/dpr))
+        if app.route.stops and app.route.on_game.isChecked():
+            trail=self.trail
+            trail.matrix=fix.matrix/dpr
+            trail.mini=self.mini
+            trail.sz=self.sz
+            trail.setScreen(screen)
+            trail.setGeometry(self.geometry())
+            if not trail.isVisible():
+                trail.show()
+                if self.isVisible():self.raise_()
+            trail.update()
+        else:self.trail.hide()
         raw=pins_for(app,fix.matrix,(X-x,Y-y),mode,sz)
         self.pins=[(u/dpr,v/dpr,items) for u,v,items in raw]
         if not self.pins:
@@ -194,9 +253,19 @@ class Overlay(QWidget):
         paint_pins(p,self.app,self.pins,self.sz,self.mini,self.app.opacity.value()*.01)
         p.end()
     def mousePressEvent(self,e):
-        if self.accepting and e.button()==Qt.LeftButton:
-            ids=hit(self.pins,e.position(),self.sz)
-            if ids:self.app.details(ids,True)
+        self.pressed=None
+        if self.accepting and e.button() in (Qt.LeftButton,Qt.RightButton):
+            rows=hit(self.pins,e.position(),self.sz)
+            if rows:self.pressed=(e.button(),e.position(),[r['id'] for r in rows])
+    def mouseReleaseEvent(self,e):
+        pressed,self.pressed=self.pressed,None
+        if not self.accepting or not pressed:return
+        button,start,keys=pressed
+        if button!=e.button() or (e.position()-start).manhattanLength()>6:return
+        rows=hit(self.pins,e.position(),self.sz)
+        if keys!=[r['id'] for r in rows]:return
+        if button==Qt.LeftButton:self.app.details(rows,True)
+        else:self.app.quick_click(rows,True)
 
 class Picker(QWidget):
     def __init__(self,im,mode,box):
@@ -266,14 +335,42 @@ def pick_roi(app,img,mode):
     l.addLayout(row(label(f'{w} × {h}   /   保存比例，不保存截图'),None,button('取消',d.reject),button('保存并验证',accept,'accent')))
     return d.exec()==QDialog.Accepted
 
+def popup_settings(dialog,over):
+    dialog.over=over
+    dialog.setAttribute(Qt.WA_DeleteOnClose)
+    if over:
+        dialog.setWindowFlags(Qt.Tool|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus|Qt.WindowCloseButtonHint|Qt.WindowTitleHint)
+        dialog.setAttribute(Qt.WA_ShowWithoutActivating)
+
+class MarkChoice(QDialog):
+    def __init__(self,app,rows,over):
+        super().__init__(None if over else app)
+        popup_settings(self,over)
+        self.setWindowTitle('选择要标记的点位')
+        self.resize(370,min(460,74+len(rows)*48))
+        v=QVBoxLayout(self)
+        box,items=panel()
+        items.setContentsMargins(2,2,2,2)
+        for rec in rows:
+            key=rec['id']
+            action='撤销' if key in app.book.done else '获得'
+            b=button(f'{action}   {key}    {rec["name"]}',lambda k=key:self.choose(app,k))
+            b.setIcon(QIcon(app.art.icons[rec['itemId']]))
+            items.addWidget(b)
+        items.addStretch()
+        v.addWidget(scroll(box))
+        v.addWidget(button('取消',self.close,'flat'))
+    def choose(self,app,key):
+        app.mark_one(key)
+        self.close()
+
 class Record(QDialog):
     def __init__(self,app,rows,over):
         super().__init__(None if over else app)
         self.app=app
         self.rows=rows
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        popup_settings(self,over)
         self.setWindowTitle("点位详情 · 白银图鉴")
-        if over:self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.resize(450,550)
         self.v=QVBoxLayout(self)
         self.v.setContentsMargins(16,15,16,15)

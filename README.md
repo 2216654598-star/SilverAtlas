@@ -2,6 +2,8 @@
 
 《白银之城》非官方 Windows 本机地图查看工具。支持离线地图、点位筛选与笔记、截图识别预览、进度导入导出，以及可选的 Gucia Library 原站窗口联动。
 
+在「点位」筛选图标后，可到「路线」按当前楼层或视野规划未获得点位。标记后自动推进，路线只表示访问顺序。副屏箭头根据小地图估算朝向。图层开启点击时，左键查看详情，右键快捷标记，重叠点先选择编号。实时识别默认关闭，游戏账号风险无法排除。
+
 本项目基于五号（Hyperlayer）的 [Gucia Library · 白银之城全收集地图](https://github.com/Mercynuonuo/gucia-library-map) 制作。上游项目的原创程序代码采用 [MulanPSL-1.0](LICENSE) 许可；点位、图片、游戏素材等不在该代码许可范围内。
 
 > 本项目未获游戏官方或地图作者背书。使用前请阅读 [使用说明.txt](使用说明.txt)、[来源与许可.txt](来源与许可.txt) 和 [验证记录.txt](验证记录.txt)。
@@ -30,7 +32,7 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `main.py`、`screen.py`、`vision.py`、`views.py` 等 | 主程序、识别、视图与界面 |
+| `main.py`、`screen.py`、`vision.py`、`views.py`、`routes.py` 等 | 主程序、识别、视图与路线规划 |
 | `assets/` | 图标、底图、特征文件、点位数据及许可文本 |
 | `research/` | 构建数据所用的原站公开快照 |
 | `runtime/` | PySide6 / shiboken6 运行时依赖 |

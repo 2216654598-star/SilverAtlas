@@ -2,11 +2,12 @@
 import ctypes as C
 from ctypes import wintypes as W
 from contextlib import contextmanager
+from dataclasses import replace
 import numpy as np
 import cv2 as cv
 import re
 from time import monotonic
-from vision import boxes
+from vision import boxes,chevron_heading
 
 user=C.WinDLL('user32',use_last_error=True)
 gdi=C.WinDLL('gdi32',use_last_error=True)
@@ -112,18 +113,20 @@ def read_frame(tracker,size,settings,read,choice='auto',force=False):
                 left,top,right,bottom=last['probe_box']
                 probe=read((left,top,right,bottom),False)
                 if cv.mean(cv.absdiff(probe,last['probe']))[0]<1.15:return mode,box,last['fix']
-        if mode=='mini' and choice=='auto':
+        if mode=='mini':
             color=read(box,True)
             h,w=color.shape[:2]
             r=round(min(w,h)*.14)
             middle=color[h//2-r:h//2+r,w//2-r:w//2+r]
             # A gold player chevron is present on the minimap, but not bare terrain.
-            if cv.countNonZero(cv.inRange(middle,(122,176,195),(222,255,255))) < middle.shape[0]**2*.026:
+            if choice=='auto' and cv.countNonZero(cv.inRange(middle,(122,176,195),(222,255,255))) < middle.shape[0]**2*.026:
                 continue
             img=cv.cvtColor(color,cv.COLOR_BGR2GRAY)
         else:
             img=read(box,False)
         fix=tracker.locate(mode,img,force)
+        if mode=='mini' and fix:
+            fix=replace(fix,heading=chevron_heading(color,fix.matrix))
         if mode=='big' and fix:
             frame=tracker.last['big']
             height,width=img.shape

@@ -1,6 +1,7 @@
 """白银图鉴 · user-initiated screen registration and an independent desktop overlay."""
 from common import *
-from views import Atlas, Overlay, Record, pick_roi
+from views import Atlas, Overlay, Record, pick_roi, MarkChoice
+from routes import RoutePanel
 from site_window import Site
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -46,6 +47,9 @@ class Main(QMainWindow):
         self.net=QNetworkAccessManager(self)
         self.art=Art()
         self.child=None
+        self.quick=None
+        self.last_mark=None
+        self.bearing_origin=None
         self.site=Site(self)
         self.tracker=Tracker()
         self.worker=Work()
@@ -108,8 +112,10 @@ class Main(QMainWindow):
         c.addWidget(self.mode)
         opt(c,'mini','小地图点位',True,self.reset_view)
         opt(c,'big','大地图点位',True,self.reset_view)
-        opt(c,'click','大地图图标可点击',False,self.reset_view,False)
-        c.addWidget(label('默认鼠标穿透。可点击时仅图标接收点击，详情会切出游戏。','muted',True))
+        opt(c,'click','大地图图标可点击',True,self.restyle)
+        opt(c,'mini_click','小地图图标可点击',False,self.restyle)
+        opt(c,'quick_mark','右键快速标记或撤销',True)
+        c.addWidget(label('左键查看详情，右键切换已获得。重叠时先选编号。空白和路线穿透。','muted',True))
         opt(c,'local_follow','本地地图跟随角色',True)
         opt(c,'hide_done','隐藏已获得',True,self.refilter)
         opt(c,'stack','合并重叠图标',True,self.refilter)
@@ -211,11 +217,17 @@ class Main(QMainWindow):
         self.layers.currentIndexChanged.connect(self.change_layer)
         self.info=label('','green')
         self.atlas=Atlas(self)
+        self.route=RoutePanel(self)
+        self.route_tab=scroll(self.route)
+        tabs.insertTab(2,self.route_tab,'路线')
         cont.addLayout(row(self.layers,self.info,None,button("−",lambda:self.atlas.zoom(.78)),button("＋",lambda:self.atlas.zoom(1.28)),button("全图",self.atlas.fit),button("角色",self.home),button('读截图',self.choose_file)))
         cont.addWidget(self.atlas,1)
-        self.hint=label('滚轮缩放  ·  拖动浏览  ·  点击图标查看与标记','muted',True)
+        self.hint=label('滚轮缩放  ·  左键详情  ·  右键标记  ·  路线按筛选规划','muted',True)
+        self.hint.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred)
         self.hint.setMinimumHeight(24)
-        cont.addLayout(row(self.hint,None,button('本地地图',self.local,'flat')))
+        self.undo_mark=button('撤销快捷标记',self.undo_quick,'flat')
+        self.undo_mark.hide()
+        cont.addLayout(row(self.hint,self.undo_mark,button('本地地图',self.local,'flat')))
         self.status=label('仅本地浏览。第三方图层未经国服官方确认，无法保证账号零风险。','gold',True)
         self.status.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred)
         v.addLayout(row(self.status,label('地图与点位  ©  Hyperlayer  /  Gucia Library')))
@@ -254,7 +266,42 @@ class Main(QMainWindow):
         tip='标记已自动保存在本机。'
         if extra:tip+='\n以下已获得编号在当前地图中没有点位，保存 JSON 时会完整保留。\n'+', '.join(sorted(extra))
         self.progress.setToolTip(tip)
+        self.route.filters()
         self.atlas.update()
+    def restyle(self,*_):
+        self.serial+=1
+        if self.overlay.frame and not self.clickable(self.overlay.frame[1][0]):
+            self.close_popups()
+        self.overlay.refresh()
+    def clickable(self,mode):
+        return (self.click if mode=='big' else self.mini_click).isChecked()
+    def quick_click(self,points,over=False):
+        if not self.quick_mark.isChecked() or not points:return
+        if len(points)==1:
+            self.mark_one(points[0]['id'])
+            return
+        if self.quick:self.quick.close()
+        box=self.quick=MarkChoice(self,points,over)
+        box.destroyed.connect(lambda: self.release_choice(box))
+        g=(self.overlay if over else self).screen().availableGeometry()
+        pos=QCursor.pos()
+        box.move(max(g.left(),min(pos.x()+8,g.right()-box.width())),
+                 max(g.top(),min(pos.y()+8,g.bottom()-box.height())))
+        box.show()
+    def release_choice(self,box):
+        if self.quick is box:self.quick=None
+    def mark_one(self,k):
+        previous=k in self.book.done
+        self.record({k:not previous})
+        self.last_mark=(k,previous)
+        self.undo_mark.setText('撤销  ·  '+k)
+        self.undo_mark.show()
+        self.status.setText(k+('  已取消获得' if previous else '  已标记为已获得'))
+    def undo_quick(self):
+        if self.last_mark:
+            k,old=self.last_mark
+            self.record({k:old})
+            self.status.setText(k+'  已撤销快捷标记')
     def mark_size(self,mode,zoom,height):
         factor=height/1440
         if mode=='mini':s=22*factor
@@ -270,13 +317,18 @@ class Main(QMainWindow):
         child.destroyed.connect(release)
         if over:
             bounds=self.overlay.screen().availableGeometry()
-            child.move(bounds.right()-child.width()-40,bounds.center().y()-child.height()//2)
+            x=bounds.right()-child.width()-40 if QCursor.pos().x()<bounds.center().x() else bounds.left()+40
+            child.move(x,bounds.center().y()-child.height()//2)
         child.show()
         child.raise_()
-        child.activateWindow()
+        if not over:child.activateWindow()
     def record(self,changes,remote=False):
         self.book.record(changes)
+        if self.last_mark and self.last_mark[0] in changes:
+            self.last_mark=None
+            self.undo_mark.hide()
         self.refilter()
+        self.overlay.refresh()
         if self.child:self.child.refresh()
         if not remote:self.site.changes(changes)
     def open_saves(self,backups):
@@ -308,6 +360,8 @@ class Main(QMainWindow):
             if choice is None:return
             before=set(self.book.done)
             added=self.book.load_checked(obj,replace=choice)
+            self.last_mark=None
+            self.undo_mark.hide()
             removed=before-self.book.done
             if self.child:self.child.close()
             self.refilter()
@@ -356,6 +410,10 @@ class Main(QMainWindow):
         if len(self.visible)==1:self.details(self.visible)
     def change_layer(self,*_):
         self.reset_view()
+        self.route.game_frame=None
+        self.route.stop()
+        self.bearing_origin=None
+        self.atlas.heading=None
         self.layer=self.layers.currentData()
         self.tracker=Tracker(self.layer)
         self.atlas.load(self.layer)
@@ -368,7 +426,7 @@ class Main(QMainWindow):
             self.atlas.pos,self.atlas.stale=pos,stale
             self.live_badge.setText('离线浏览  ·  未取图')
             self.status.setText('已返回本地地图。实时功能未开启。')
-            self.hint.setText('滚轮缩放  ·  拖动浏览  ·  点击图标查看详情和标记')
+            self.hint.setText('滚轮缩放  ·  左键详情  ·  右键标记  ·  路线按筛选规划')
         else:self.atlas.fit()
     def home(self):
         pos=self.atlas.pos
@@ -413,6 +471,7 @@ class Main(QMainWindow):
             self.status.setText('未识别，未显示叠加。请检查楼层，在「校准」里重新框选。')
             return None
         self.atlas.show_shot(img,result)
+        self.route.game_height=img.shape[0]
         self.found(result,False)
         self.live_badge.setText('截图预览  ·  未取图')
         self.status.setText("仅在这张截图上预览。可直接点击点位，点击「本地地图」退出。")
@@ -459,6 +518,10 @@ class Main(QMainWindow):
             self.session_allowed=True
         self.local()
         self.atlas.pos=None
+        self.atlas.heading=None
+        self.bearing_origin=None
+        self.route.game_frame=None
+        if self.route.running and self.route.origin_mode.currentIndex()==0:self.route.uses_player=False
         self.reset_view()
         self.site.update_location()
         self.active=True
@@ -471,6 +534,7 @@ class Main(QMainWindow):
         self.tick()
     def stop(self):
         self.active=False
+        self.close_popups()
         self.timer.stop()
         self.change_keys()
         self.reset_view()
@@ -483,8 +547,12 @@ class Main(QMainWindow):
     def stale(self):
         if self.atlas.pos and not self.atlas.stale:
             self.atlas.stale=True
+            self.route.update_label()
             self.atlas.update()
             self.site.update_location()
+    def close_popups(self):
+        if self.child and self.child.over:self.child.close()
+        if self.quick and self.quick.over:self.quick.close()
     def tick(self):
         if not self.active:return
         target=game_rect()
@@ -492,6 +560,7 @@ class Main(QMainWindow):
             self.token+=1
             self.last_target=target
             self.overlay.clear()
+            self.close_popups()
             self.stale()
         if not target:
             self.live_badge.setText('已暂停  ·  等待游戏前台')
@@ -514,21 +583,40 @@ class Main(QMainWindow):
             self.status.setText(err or '正在寻找地图。请检查楼层与取图范围，或使用窗口化、无边框窗口。')
             self.next_frame=max(self.next_frame,time.monotonic()+.24)
             return
+        if self.overlay.frame and self.overlay.frame[1][0]!=result[0]:
+            self.close_popups()
+            self.overlay.clear()
+        self.route.game_height=target[4]
         self.found(result,True)
         mode=result[0]
-        self.live_badge.setText(('小地图' if mode=='mini' else '大地图')+'  ·  '+('图标可点击' if mode=='big' and self.click.isChecked() else '穿透'))
+        self.live_badge.setText(('小地图' if mode=='mini' else '大地图')+'  ·  '+('图标可点击' if self.clickable(mode) else '穿透'))
         self.status.setText(f'前台识别中    /    本帧 {elapsed*1000:.0f} ms    /    '+('Ctrl + Alt + F8 停止    ·    Ctrl + Alt + F9 切换点击' if self.hot else '组合键已关闭'))
         if (mode=='mini' and self.mini.isChecked()) or (mode=='big' and self.big.isChecked()):
             self.overlay.sync(target,result)
         else:self.overlay.clear()
     def found(self,result,live):
         mode,(x,y,X,Y),fix=result
+        self.route.game_frame=result
         s=f'{fix.source}   ·   {fix.count} 个匹配点   ·   比例 {fix.zoom:.3f}×'
         if mode=='mini':
             a,b=fix.center(X-x,Y-y)
-            if live and self.atlas.pos and not self.atlas.stale and math.dist(self.atlas.pos,(a,b))<.42:return
+            angle=fix.heading
+            old=self.atlas.heading
+            if self.bearing_origin is None or not live:
+                self.bearing_origin=(a,b)
+            elif math.dist(self.bearing_origin,(a,b))>=2.5:
+                dx,dy=a-self.bearing_origin[0],b-self.bearing_origin[1]
+                if angle is None and math.hypot(dx,dy)<100:angle=math.degrees(math.atan2(dx,-dy))%360
+                self.bearing_origin=(a,b)
+            if angle is None and live:angle=old
+            if live and old is not None and angle is not None and abs((angle-old+180)%360-180)<3:angle=old
+            if live and self.atlas.pos and not self.atlas.stale and math.dist(self.atlas.pos,(a,b))<.42 and angle==old:return
+            self.atlas.heading=angle
             self.atlas.pos=(float(a),float(b))
+            was_stale=self.atlas.stale
             self.atlas.stale=False
+            self.route.located()
+            if was_stale:self.route.update_label()
             if live and self.local_follow.isChecked():
                 self.atlas.z=max(.9,self.atlas.z)
                 self.atlas.focus(a,b)
@@ -542,6 +630,7 @@ class Main(QMainWindow):
     def closeEvent(self,event):
         self.stop()
         self.overlay.close()
+        self.overlay.trail.close()
         if self.child:self.child.close()
         self.worker.pool.shutdown(wait=True)
         self.site.close()

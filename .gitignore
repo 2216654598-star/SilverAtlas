@@ -2,6 +2,7 @@
 /state/
 /存档/
 /预览/
+/research/web-test/
 
 # Python 缓存
 __pycache__/

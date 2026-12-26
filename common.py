@@ -187,19 +187,22 @@ class Art:
         self.tiles[key]=px
         return px
 
+def pin_visibility(pos,wh,mode,size):
+    w,h=wh
+    margin=size*.48
+    valid=(pos[:,0]>margin)&(pos[:,1]>margin)&(pos[:,0]<w-margin)&(pos[:,1]<h-margin)
+    if mode=='mini':
+        radius=np.hypot(pos[:,0]-w/2,pos[:,1]-h/2)
+        valid&=(radius<min(w,h)/2-size*.55)&(radius>size*.67)
+    return valid
+
 def pins_for(app,m,wh,mode,size):
     """Keep positions exact. Merge nearby hits, preserving every ID in the picker."""
     mini=mode=='mini'
-    w,h=wh
-    until=size*.48
     pts=app.visible
     if not pts:return []
     pos=project(m,app.visible_xy)
-    margin=until
-    valid=(pos[:,0]>margin)&(pos[:,1]>margin)&(pos[:,0]<w-margin)&(pos[:,1]<h-margin)
-    if mini:
-        radius=np.hypot(pos[:,0]-w/2,pos[:,1]-h/2)
-        valid&=(radius<min(w,h)/2-size*.55)&(radius>size*.67)
+    valid=pin_visibility(pos,wh,mode,size)
     out=[]
     dist=max(8,size*(.63 if mini else .78))
     grid={}
@@ -247,14 +250,21 @@ def hit(pins,pos,size):
         if (x-pos.x())**2+(y-pos.y())**2<=(size*.59)**2:result.extend(rows)
     return result
 
-def player(p,pt,stale=False):
+def player(p,pt,stale=False,heading=None):
+    p.save()
     p.setRenderHint(QPainter.Antialiasing)
     color=QColor(GOLD if stale else TURQ)
     p.setPen(QPen(color,1.6))
     p.setBrush(QColor(color.red(),color.green(),color.blue(),58))
-    p.drawEllipse(pt,17,17)
-    p.setPen(QPen(QColor('#102431'),2.5))
-    p.setBrush(color)
-    p.drawEllipse(pt,8,8)
-    p.setBrush(QColor('#102431'))
-    p.drawEllipse(pt,2,2)
+    p.drawEllipse(pt,19,19)
+    p.translate(pt)
+    p.rotate(heading or 0)
+    arrow=QPainterPath(QPointF(0,-17))
+    arrow.lineTo(11,12)
+    arrow.lineTo(0,7)
+    arrow.lineTo(-11,12)
+    arrow.closeSubpath()
+    p.setPen(QPen(QColor('#08222a'),2.8,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+    p.setBrush(color if heading is not None else QColor('#e7f7fc'))
+    p.drawPath(arrow)
+    p.restore()

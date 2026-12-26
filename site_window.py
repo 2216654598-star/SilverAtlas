@@ -45,6 +45,7 @@ class Site(QObject):
         self.ready=False
         self.pending=None
         self.last=None
+        self.last_route=None
         self.synced=False
         self.pending_file=app.folder/"pending-marks.json"
         self.offline={k:v for k,v in read_json(self.pending_file).items() if k in POINTS and type(v)==bool}
@@ -73,6 +74,7 @@ class Site(QObject):
         self.ready=False
         self.synced=False
         self.last=None
+        self.last_route=None
         self.app.site_btn.setText('打开原站窗口  ↗')
         self.status("原站窗口已关闭")
     def read(self,packet):
@@ -85,6 +87,8 @@ class Site(QObject):
                 self.ready=True
                 self.status("已连接  ·  原站 "+str(msg.get('points','?'))+" 点")
                 self.refresh()
+                self.last_route=None
+                self.update_route()
                 if self.pending:self.send(cmd="detail",id=self.pending)
                 self.pending=None
             if msg.get('error'):
@@ -125,8 +129,18 @@ class Site(QObject):
             self.last=None
             return
         x,y=app.atlas.pos
+        angle=app.atlas.heading
         params=dict(cmd='loc',x=round(float(x),1),y=round(float(y),1),layer=app.layer,
+                    heading=None if angle is None else round(float(angle),1),
                     follow=app.web_follow.isChecked(),stale=app.atlas.stale)
         if params!=self.last:
             self.send(**params)
             self.last=params
+    def update_route(self):
+        if not self.ready:return
+        plan=self.app.route
+        key=(self.app.layer,plan.version) if plan.on_web.isChecked() and plan.stops else None
+        if self.last_route==key:return
+        self.send(cmd='route',layer=self.app.layer,fromPlayer=plan.uses_player,
+                  ids=[r['id'] for r in plan.stops] if key else [])
+        self.last_route=key
