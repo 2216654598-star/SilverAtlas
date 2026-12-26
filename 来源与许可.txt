@@ -1,0 +1,25 @@
+白银图鉴  /  Silver Atlas
+本机个人使用的非官方地图查看工具。未获游戏官方或地图作者背书。
+
+地图、图标、点位、截图与攻略
+Gucia Library © 2026 Hyperlayer
+https://gucia-library.pages.dev/
+原站声明为非官方玩家地图，转载请保留署名与出处。点位照片由用户在详情页主动加载，或按用户启用的设置加载。游戏本身与相关素材的权利归各权利人所有。
+2026-12-26 读取的公开数据版本为 data.js?v=9dbe5574b7fd8d50。保留的原始数据在 research 目录，使用 build_data.py 解析其中的 JSON 数组，转换坐标、图标索引和楼层，生成 assets/points.json。indexer.py 用各层底图生成本地视觉特征。未执行下载的脚本来生成本地数据。网站联动打开原站网页，使用 web/link.js 进行位置标示和可选的进度同步。
+原站软件声明为 MulanPSL-1.0。许可原文见 assets/MulanPSL-1.0.txt。底图等素材可能另有权利限制，请勿据此推断获得再次分发所有素材的许可。
+原站声明如下
+
+Copyright (c) 2026 Hyperlayer
+SPDX-License-Identifier: MulanPSL-1.0
+Gucia Library is licensed under the Mulan PSL v1.
+You can use this software according to the terms and conditions of the Mulan PSL v1.
+You may obtain a copy of Mulan PSL v1 at:
+    http://license.coscl.org.cn/MulanPSL
+THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+See the Mulan PSL v1 for more details.
+
+应用依赖
+PySide6 Essentials 与 shiboken6 6.12.1 的包文件与许可位于 runtime 目录中。使用动态库，未改动库代码。源码和许可见 https://www.qt.io/qt-for-python
+Microsoft.Web.WebView2 1.0.3650.58 的许可与声明位于 web/LICENSE.txt 和 web/NOTICE.txt。
+使用本机已安装的 Python 3.14、OpenCV 5 和 NumPy。依赖包的许可随各自安装提供。
+校验参考包括用户提供的 4 张截图和 All Things How 的公开 HUD 示例 https://allthings.how/how-to-lock-the-minimap-in-silver-palace/ 。预览文件为本机应用中对用户样图的显示结果，仅供本人核对。

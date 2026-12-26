@@ -1,0 +1,24 @@
+# 本机使用数据：进度、设置、网页缓存、自动备份和预览截图不纳入仓库
+/state/
+/存档/
+/预览/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 编辑器与系统临时文件
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# 本地环境与密钥
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
