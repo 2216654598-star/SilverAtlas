@@ -2,7 +2,21 @@
 
 《白银之城》非官方 Windows 本机地图查看工具。支持离线地图、点位筛选与笔记、截图识别预览、进度导入导出，以及可选的 Gucia Library 原站窗口联动。
 
+本项目基于五号（Hyperlayer）的 [Gucia Library · 白银之城全收集地图](https://github.com/Mercynuonuo/gucia-library-map) 制作。上游项目的原创程序代码采用 [MulanPSL-1.0](LICENSE) 许可；点位、图片、游戏素材等不在该代码许可范围内。
+
 > 本项目未获游戏官方或地图作者背书。使用前请阅读 [使用说明.txt](使用说明.txt)、[来源与许可.txt](来源与许可.txt) 和 [验证记录.txt](验证记录.txt)。
+
+## 来源与署名
+
+- 上游项目：Gucia Library · 白银之城全收集地图
+- 作者：五号（Hyperlayer，GitHub [@Mercynuonuo](https://github.com/Mercynuonuo)）
+- 上游源码：https://github.com/Mercynuonuo/gucia-library-map
+- 上游原站：https://gucia-library.pages.dev/
+- 参考版本：v1.0.3（commit `dcf0e7e`，2026-12-25）
+- 版权声明：Copyright (c) 2026 Hyperlayer
+- 上游原创程序代码许可：[MulanPSL-1.0](LICENSE)，原文亦见 [assets/MulanPSL-1.0.txt](assets/MulanPSL-1.0.txt)
+
+本项目是独立的非官方 Windows 本机衍生工具：使用上游项目的公开点位、室内数据和地图素材，并将原站网页作为可选的联动窗口；Windows 本机地图、截图识别预览、进度读写及相关桌面实现为本项目新增。上游作者与游戏官方均未对本项目背书。详细说明与许可范围见 [UPSTREAM.md](UPSTREAM.md)。
 
 ## 运行
 
@@ -28,5 +42,6 @@
 
 ## 数据与许可
 
-地图、图标、点位、截图和攻略等内容主要来自 Gucia Library（© 2026 Hyperlayer），其声明及第三方许可文本见 [来源与许可.txt](来源与许可.txt)、[assets/MulanPSL-1.0.txt](assets/MulanPSL-1.0.txt)、[web/LICENSE.txt](web/LICENSE.txt) 和 [web/NOTICE.txt](web/NOTICE.txt)。本仓库不额外声明对应用代码或第三方素材的再分发许可。
+上游 Gucia Library 的原创程序代码采用 MulanPSL-1.0，许可原文见根目录 [LICENSE](LICENSE) 与 [assets/MulanPSL-1.0.txt](assets/MulanPSL-1.0.txt)。按上游 README 的说明，该许可仅覆盖其列明的原创程序代码，不覆盖点位、路线、多语言数据、游戏底图、图标、截图、攻略和第三方组件。
 
+本项目使用的地图、图标、点位、截图和攻略等内容来自 Gucia Library（© 2026 Hyperlayer），相关声明及第三方许可文本见 [来源与许可.txt](来源与许可.txt)、[web/LICENSE.txt](web/LICENSE.txt) 和 [web/NOTICE.txt](web/NOTICE.txt)。本项目不额外声明对应用新增代码或第三方素材的再分发许可。

@@ -1,5 +1,10 @@
 白银图鉴    /    Silver Atlas    ·    Windows 本机版
 
+基于 Gucia Library · 白银之城全收集地图（Copyright (c) 2026 Hyperlayer）制作
+上游源码：https://github.com/Mercynuonuo/gucia-library-map
+上游原站：https://gucia-library.pages.dev/
+详细署名与许可范围见 来源与许可.txt、README.md、UPSTREAM.md
+
 先看这里
 
 双击 E:\GPT\SilverAtlas\白银图鉴.exe。请保留目录结构，使用普通用户权限。启动器调用本机 C:\Python314\pythonw.exe。主程序依赖本机已有的 NumPy、OpenCV，界面库随项目存放。它不是可以单独复制到其他电脑的单文件程序。无需将任何文件放进游戏目录。
