@@ -174,6 +174,7 @@ class RoutePanel(QWidget):
         if self.uses_player and self.app.atlas.stale:text='上次位置'
         self.info.setText(f'从{text}出发  ·  剩余 {len(self.stops)} 站')
     def publish(self):
+        self.app.guide.reconcile(publishing=True)
         self.xy=np.asarray([p['xy'] for p in self.stops],dtype=float).reshape(-1,2)
         self.render()
         self.redraw()
@@ -216,10 +217,11 @@ class RoutePanel(QWidget):
         self.publish()
     def mark(self):
         if self.stops:self.app.record({self.stops[0]['id']:True})
-    def skip(self):
+    def skip(self,key=None):
         if not self.stops:return
-        self.skipped.add(self.stops[0]['id'])
-        self.stops.pop(0)
+        index=0 if key is None else next((i for i,r in enumerate(self.stops) if r['id']==key),None)
+        if index is None:return
+        self.skipped.add(self.stops.pop(index)['id'])
         self.last_candidates.difference_update(self.skipped)
         self.publish()
     def focus(self,i=0):
@@ -234,7 +236,8 @@ class RoutePanel(QWidget):
 
 def draw_route(p,app,matrix,clip,mini=False,size=22):
     plan=app.route
-    if not plan.stops:return
+    guide=app.guide.line_target()
+    if not plan.stops and not guide:return
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     path=QPainterPath()
@@ -246,14 +249,15 @@ def draw_route(p,app,matrix,clip,mini=False,size=22):
         path.addEllipse(clip.center(),radius,radius)
     else:path.addRect(clip)
     p.setClipPath(path,Qt.IntersectClip)
-    stops=project(matrix,plan.xy[:4] if mini else plan.xy)
+    route_xy=[guide['xy']] if guide else plan.xy
+    stops=project(matrix,route_xy[:4] if mini else route_xy)
     # Markers sit above this layer. All route pixels let mouse events through.
     if len(stops)>1:
         line=QPolygonF([QPointF(float(x),float(y)) for x,y in stops])
         for color,width in [('#ac14202c',4.5),('#f7cf82',2.)]:
             p.setPen(QPen(QColor(color),width,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
             p.drawPolyline(line)
-    pos=app.atlas.pos if plan.uses_player and app.atlas.pos else plan.origin
+    pos=app.atlas.pos if (guide or plan.uses_player) and app.atlas.pos else plan.origin
     start=QPointF(*project(matrix,pos))
     end=QPointF(*stops[0])
     p.setPen(QPen(QColor('#122f34'),5,Qt.SolidLine,Qt.RoundCap))

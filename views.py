@@ -258,7 +258,7 @@ class Overlay(MarkerClicks,QWidget):
                          round((X-x)/dpr),round((Y-y)/dpr))
         sz=app.mark_size(mode,fix.zoom,target[4])
         self.sz=max(9,round(sz/dpr))
-        if app.route.stops and app.route.on_game.isChecked():
+        if (app.route.stops or app.guide.line_target()) and app.route.on_game.isChecked():
             trail=self.trail
             trail.matrix=fix.matrix/dpr
             trail.mini=self.mini

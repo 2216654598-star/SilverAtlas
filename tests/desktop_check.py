@@ -99,6 +99,10 @@ try:
     assert math.dist(pt,(3764,1092))<4
     expect_pin(h)
     assert 170<app.atlas.heading<204
+    card=app.guide.hud
+    assert card.isVisible() and app.guide.target
+    v=W.POINT(round(card.width()*card.devicePixelRatio()/2),round(card.height()*card.devicePixelRatio()/2))
+    assert toScreen(int(card.winId()),C.byref(v)) and window_at(v)==h,'navigation must pass through'
     app.route.start()
     wait(180)
     assert app.overlay.trail.isVisible()
@@ -112,6 +116,7 @@ try:
     put('153225')
     wait_for('big')
     assert app.atlas.stale and pt==app.atlas.pos
+    assert not card.isVisible() and not app.guide.registered
     expect_pin(h)
     app.click.setChecked(True)
     wait_for('big')
@@ -212,6 +217,7 @@ try:
     wait(230)
     assert not app.overlay.isVisible()
     assert not app.overlay.trail.isVisible()
+    assert not card.isVisible()
     app.stop()
     wait(350)
     n=len(samples)

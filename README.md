@@ -6,6 +6,8 @@
 
 本项目基于五号（Hyperlayer）的 [Gucia Library · 白银之城全收集地图](https://github.com/Mercynuonuo/gucia-library-map) 制作。上游项目的原创程序代码采用 [MulanPSL-1.0](LICENSE) 许可；点位、图片、游戏素材等不在该代码许可范围内。
 
+「指引」会在小地图定位成功时锁定最近的未获得目标。移动只更新箭头与距离。默认用 `Ctrl + Alt + G` 确认获得，`Ctrl + Alt + H` 跳过。可自定义按键、拖动预览调整位置，或开启路线联动和目标照片。指引快捷键只在目标显示期间注册。
+
 > 本项目未获游戏官方或地图作者背书。使用前请阅读 [使用说明.txt](使用说明.txt)、[来源与许可.txt](来源与许可.txt) 和 [验证记录.txt](验证记录.txt)。
 
 ## 来源与署名
@@ -32,7 +34,7 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `main.py`、`screen.py`、`vision.py`、`views.py`、`routes.py` 等 | 主程序、识别、视图与路线规划 |
+| `main.py`、`screen.py`、`vision.py`、`views.py`、`routes.py`、`guidance.py` 等 | 主程序、识别、视图、路线规划与探索指引 |
 | `assets/` | 图标、底图、特征文件、点位数据及许可文本 |
 | `research/` | 构建数据所用的原站公开快照 |
 | `runtime/` | PySide6 / shiboken6 运行时依赖 |

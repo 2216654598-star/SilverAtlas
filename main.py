@@ -2,6 +2,7 @@
 from common import *
 from views import Atlas, Overlay, Record, pick_roi, MarkChoice, MarkBoard
 from routes import RoutePanel
+from guidance import GuidePanel, ACTIONS
 from site_window import Site
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -225,6 +226,9 @@ class Main(QMainWindow):
         self.route=RoutePanel(self)
         self.route_tab=scroll(self.route)
         tabs.insertTab(2,self.route_tab,'路线')
+        self.guide=GuidePanel(self)
+        self.guide_tab=scroll(self.guide)
+        tabs.insertTab(3,self.guide_tab,'指引')
         cont.addLayout(row(self.layers,self.info,None,button("−",lambda:self.atlas.zoom(.78)),button("＋",lambda:self.atlas.zoom(1.28)),button("全图",self.atlas.fit),button("角色",self.home),button('读截图',self.choose_file)))
         cont.addWidget(self.atlas,1)
         self.hint=label('滚轮缩放  ·  左键详情  ·  右键标记  ·  路线按筛选规划','muted',True)
@@ -240,6 +244,7 @@ class Main(QMainWindow):
         return {k for k,it in self.by_type.items() if it.checkState(0)==Qt.Checked}
     def save_settings(self):
         settings={k:v.isChecked() for k,v in self.options.items()}
+        settings.update(self.guide.settings())
         settings.update(kinds=sorted(self.selected()),freq=self.freq.currentData(),opacity=self.opacity.value(),scale=self.scale.value(),areas=self.areas)
         save_json(self.config,settings)
     def preset(self,kind):
@@ -272,6 +277,7 @@ class Main(QMainWindow):
         if extra:tip+='\n以下已获得编号在当前地图中没有点位，保存 JSON 时会完整保留。\n'+', '.join(sorted(extra))
         self.progress.setToolTip(tip)
         self.route.filters()
+        self.guide.reconcile()
         self.atlas.update()
     def restyle(self,*_):
         self.serial+=1
@@ -426,6 +432,9 @@ class Main(QMainWindow):
         if len(self.visible)==1:self.details(self.visible)
     def change_layer(self,*_):
         self.reset_view()
+        self.guide.skipped.clear()
+        self.guide.target=None
+        self.guide.edit.setChecked(False)
         self.route.game_frame=None
         self.route.stop()
         self.bearing_origin=None
@@ -493,6 +502,7 @@ class Main(QMainWindow):
         self.status.setText("仅在这张截图上预览。可直接点击点位，点击「本地地图」退出。")
         return result
     def change_keys(self,*_):
+        self.guide.release_keys()
         self.board_hint.setText('Ctrl + Alt + F10   大地图定格标记')
         if self.board_key:
             unregister(int(self.winId()),703)
@@ -537,6 +547,7 @@ class Main(QMainWindow):
     def nativeEvent(self,eventType,message):
         msg=W.MSG.from_address(int(message))
         if msg.message==0x312 and self.hot:
+            if msg.wParam in ACTIONS:self.guide.hotkey(msg.wParam,msg.lParam)
             if msg.wParam==701:self.stop()
             if msg.wParam==702:self.click.toggle()
             if msg.wParam==703 and self.board_key:self.toggle_board()
@@ -593,6 +604,7 @@ class Main(QMainWindow):
         self.live_btn.style().polish(self.live_btn)
         self.status.setText('已停止取图并关闭覆盖层。')
     def stale(self):
+        self.guide.pause()
         if self.atlas.pos and not self.atlas.stale:
             self.atlas.stale=True
             self.route.update_label()
@@ -614,6 +626,8 @@ class Main(QMainWindow):
             self.live_badge.setText('已暂停  ·  等待游戏前台')
             self.status.setText('当前未取图。仅识别前台《白银之城》游戏窗口，启动器和其他窗口不匹配。')
             return
+        if self.guide.window_target and time.monotonic()-self.guide.last_fix>1.5:
+            self.guide.pause()
         if self.busy or time.monotonic()<self.next_frame:return
         self.busy=True
         self.next_frame=time.monotonic()+1/self.freq.currentData()
@@ -623,6 +637,7 @@ class Main(QMainWindow):
         token,target,result,elapsed,err=obj
         if not self.active or token!=self.token or target!=game_rect():
             self.overlay.clear()
+            self.guide.pause()
             return
         if not result:
             self.overlay.clear()
@@ -637,6 +652,7 @@ class Main(QMainWindow):
         self.route.game_height=target[4]
         self.found(result,True)
         mode=result[0]
+        if mode=='mini':self.guide.track(target)
         self.live_badge.setText(('小地图' if mode=='mini' else '大地图')+'  ·  '+('图标可点击' if self.clickable(mode) else '穿透'))
         self.status.setText(f'前台识别中    /    本帧 {elapsed*1000:.0f} ms    /    '+('Ctrl + Alt + F8 停止    ·    Ctrl + Alt + F9 切换点击' if self.hot else '组合键已关闭'))
         if (mode=='mini' and self.mini.isChecked()) or (mode=='big' and self.big.isChecked()):
@@ -677,6 +693,7 @@ class Main(QMainWindow):
         self.hint.setText(s)
     def closeEvent(self,event):
         self.stop()
+        self.guide.shutdown()
         self.overlay.close()
         self.overlay.trail.close()
         self.overlay.notice.close()
@@ -710,6 +727,7 @@ def start():
                     assert not view.active and not view.timer.isActive()
                     assert view.visible and len(view.atlas.pins)>0
                     assert not view.site.running() and not view.overlay.isVisible()
+                    assert not view.guide.hud.isVisible() and not view.guide.registered and not view.guide.reply
                     save_json(STATE/'self-check.json',dict(started=True,points=len(POINTS),screens=len(q.screens()),
                               capture=False,web=False,time=time.strftime('%Y-%m-%d %H:%M:%S')))
                 finally:view.close()
